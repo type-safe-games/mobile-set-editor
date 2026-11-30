@@ -3,6 +3,9 @@
 
 package io.github.type_safe_games.mobileseteditor
 
+import android.app.UiModeManager
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
@@ -10,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.viewModels
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +37,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,19 +63,46 @@ class MainActivity : ComponentActivity() {
     private val setModel: SetViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // the app draws under the system bars (Android 15+ does so anyway); this picks their icons'
-        // colour for the light screens, now that no dark action bar sits under them (#85)
+        // the app draws under the system bars (Android 15+ does so anyway); their icons' colour
+        // follows the theme, set again below once the settings are read (#85, #100)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // after the process was killed: back to the Set that was open, from its Working copy
         setModel.restore()
+        val settings = AppSettings(this)
         setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    App(setModel)
+            val dark = isDark(settings.theme)
+            // the system bars' icons, and (Android 12+) the window and system UI, follow the theme (#100)
+            DisposableEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+                onDispose {}
+            }
+            LaunchedEffect(settings.theme) { applyNightMode(settings.theme) }
+            CompositionLocalProvider(LocalSettings provides settings) {
+                MseTheme(dark) {
+                    Surface(Modifier.fillMaxSize()) {
+                        App(setModel)
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Tell Android 12+ the app's own night mode, so the window background and the splash screen
+     * match before the first frame, and dialogs the system draws follow it too
+     */
+    private fun applyNightMode(mode: ThemeMode) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val ui = getSystemService(UiModeManager::class.java) ?: return
+        ui.setApplicationNightMode(
+            when (mode) {
+                ThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.Light -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.Dark -> UiModeManager.MODE_NIGHT_YES
+            },
+        )
     }
 
     override fun onStop() {
@@ -79,12 +112,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Start, Set, Card, Templates, NewSet, About }
+private enum class Screen { Start, Set, Card, Templates, NewSet, About, Settings }
 
 @Composable
 fun App(setModel: SetViewModel) {
     val state by setModel.state.collectAsState()
     var screen by rememberSaveable { mutableStateOf(Screen.Start) }
+    // where Settings goes back to
+    var beforeSettings by rememberSaveable { mutableStateOf(Screen.Start) }
+    val openSettings = { beforeSettings = screen; screen = Screen.Settings }
     // the grid's scroll position outlives a visit to a Card
     val grid = rememberLazyGridState()
     // an open Set (also one restored after process death) shows its home
@@ -109,8 +145,10 @@ fun App(setModel: SetViewModel) {
             onTemplates = { screen = Screen.Templates },
             onNewSet = { screen = Screen.NewSet },
             onAbout = { screen = Screen.About },
+            onSettings = openSettings,
         )
         Screen.About -> AboutScreen(onBack = { screen = Screen.Start })
+        Screen.Settings -> SettingsScreen(onBack = { screen = beforeSettings })
         Screen.NewSet -> NewSetScreen(
             onCreate = { game, style ->
                 setModel.newSet(game, style)
@@ -129,6 +167,7 @@ fun App(setModel: SetViewModel) {
             },
             onSaveAs = { saveAs.launch((state.workingCopy?.name ?: "set").removeSuffix(".mse-set") + ".mse-set") },
             onClosed = { screen = Screen.Start },
+            onSettings = openSettings,
         )
         Screen.Card -> CardEditorScreen(setModel, onBack = { screen = Screen.Set })
         Screen.Templates -> {

@@ -104,6 +104,7 @@ fun SetHomeScreen(
     onOpenCard: (Int) -> Unit,
     onSaveAs: () -> Unit,
     onClosed: () -> Unit,
+    onSettings: () -> Unit = {},
 ) {
     val state by model.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -146,6 +147,7 @@ fun SetHomeScreen(
             onExportAll = { export.startZip() },
             onClose = close,
             onTestEdit = if (debuggable && state.workingCopy != null) ({ model.testEdit() }) else null,
+            onSettings = onSettings,
         )
         selected?.let { picked ->
             SelectionBar(
@@ -499,6 +501,7 @@ private fun SetTopBar(
     onExportAll: () -> Unit,
     onClose: () -> Unit,
     onTestEdit: (() -> Unit)?,
+    onSettings: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
@@ -542,6 +545,7 @@ private fun SetTopBar(
                         onClick = { menu = false; onExportAll() }, modifier = Modifier.testTag("export-all"),
                     )
                     DropdownMenuItem(text = { Text("Close") }, enabled = canClose, onClick = { menu = false; onClose() })
+                    DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() }, modifier = Modifier.testTag("set-settings"))
                     if (onTestEdit != null) {
                         DropdownMenuItem(text = { Text("Test edit") }, onClick = { menu = false; onTestEdit() }, modifier = Modifier.testTag("test-edit"))
                     }

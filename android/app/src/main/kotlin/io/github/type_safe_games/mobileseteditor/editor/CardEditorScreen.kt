@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -372,6 +373,14 @@ private fun CardPage(
             Core.textCarets(session, key.uid, selected, natural).map { Caret(it.x * scale, it.top * scale, it.bottom * scale) }
         } else emptyList()
     }
+    // Settings' render times (#99, #100): keystroke to the Card showing it, the last and the slowest
+    val showTimes = io.github.type_safe_games.mobileseteditor.LocalSettings.current?.showRenderTimes == true && selected != null
+    var lastMs by remember(key, selected) { mutableStateOf<Long?>(null) }
+    var slowestMs by remember(key, selected) { mutableStateOf(0L) }
+    LaunchedEffect(rendered) {
+        if (!showTimes || rendered == null) return@LaunchedEffect
+        model.takeRenderTime()?.let { ms -> lastMs = ms; slowestMs = maxOf(slowestMs, ms) }
+    }
     val caretColor = MaterialTheme.colorScheme.primary
     // the caret blinks, as a text field's does (only while a field is edited on this Card)
     val blink = if (onCard == null || selected == null) 1f else rememberInfiniteTransition(label = "caret").animateFloat(
@@ -395,63 +404,77 @@ private fun CardPage(
         }
         scroll.animateScrollTo(target.coerceIn(0, scroll.maxValue))
     }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-        if (rendered == null) {
-            Box(Modifier.fillMaxWidth().aspectRatio(aspect).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            return@Column
-        }
-        val image = rendered.image
-        // a double-wide Card shows one face: the image is twice the page's width, and the page shows
-        // its left or right half. Taps, the highlight and the caret are in the image's own
-        // coordinates, so they need nothing more
-        val half = if (face == null) Modifier else Modifier.fillMaxWidth().aspectRatio(image.width / 2f / image.height).clipToBounds()
-            .testTag(if (face == Face.Back) "card-face-back" else "card-face-front")
-        Box(half) {
-        Image(
-            bitmap = image.asImageBitmap(),
-            contentDescription = name,
-            modifier = (if (face == null) Modifier.fillMaxWidth() else Modifier.layout { m, c ->
-                    val w = c.maxWidth
-                    val p = m.measure(c.copy(minWidth = 2 * w, maxWidth = 2 * w))
-                    layout(w, p.height) { p.place(if (face == Face.Back) -w else 0, 0) }
-                })
-                .aspectRatio(image.width.toFloat() / image.height)
-                .pointerInput(rendered) {
-                    detectTapsNotSwipes(onLongPress = { currentOnLongPress() }, ignore = scrolling) { at ->
-                        // the core picks the field, as the desktop does (masks included)
-                        val s = image.width / size.width.toDouble()
-                        scope.launch {
-                            val hit = Core.fieldAt(model.state.value.session, key.uid, at.x * s, at.y * s, image.width)
-                            if (!hit.result.ok || hit.field.isEmpty()) return@launch
-                            // a tap in the field being edited on the Card moves the caret there (#83)
-                            val editing = currentOnCard
-                            if (editing != null && hit.field == currentSelected && carets.isNotEmpty()) editing.tapped = nearestCaret(carets, at.x * s, at.y * s, editing.parts)
-                            else currentOnTap(hit.field)
-                        }
-                    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+            if (rendered == null) {
+                Box(Modifier.fillMaxWidth().aspectRatio(aspect).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
                 }
-                .drawWithContent {
-                    drawContent()
-                    if (region != null) {
-                        val s = size.width / image.width
-                        translate(region.x.toFloat() * s, region.y.toFloat() * s) {
-                            rotate(-region.rotation.toFloat(), pivot = Offset.Zero) {
-                                drawRect(highlight, size = Size(region.width.toFloat() * s, region.height.toFloat() * s), style = Stroke(stroke))
+                return@Column
+            }
+            val image = rendered.image
+            // a double-wide Card shows one face: the image is twice the page's width, and the page shows
+            // its left or right half. Taps, the highlight and the caret are in the image's own
+            // coordinates, so they need nothing more
+            val half = if (face == null) Modifier else Modifier.fillMaxWidth().aspectRatio(image.width / 2f / image.height).clipToBounds()
+                .testTag(if (face == Face.Back) "card-face-back" else "card-face-front")
+            Box(half) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = name,
+                modifier = (if (face == null) Modifier.fillMaxWidth() else Modifier.layout { m, c ->
+                        val w = c.maxWidth
+                        val p = m.measure(c.copy(minWidth = 2 * w, maxWidth = 2 * w))
+                        layout(w, p.height) { p.place(if (face == Face.Back) -w else 0, 0) }
+                    })
+                    .aspectRatio(image.width.toFloat() / image.height)
+                    .pointerInput(rendered) {
+                        detectTapsNotSwipes(onLongPress = { currentOnLongPress() }, ignore = scrolling) { at ->
+                            // the core picks the field, as the desktop does (masks included)
+                            val s = image.width / size.width.toDouble()
+                            scope.launch {
+                                val hit = Core.fieldAt(model.state.value.session, key.uid, at.x * s, at.y * s, image.width)
+                                if (!hit.result.ok || hit.field.isEmpty()) return@launch
+                                // a tap in the field being edited on the Card moves the caret there (#83)
+                                val editing = currentOnCard
+                                if (editing != null && hit.field == currentSelected && carets.isNotEmpty()) editing.tapped = nearestCaret(carets, at.x * s, at.y * s, editing.parts)
+                                else currentOnTap(hit.field)
                             }
                         }
                     }
-                    carets.getOrNull(onCard?.caret ?: -1)?.let { c ->
-                        val s = size.width / image.width
-                        val top = Offset(c.x.toFloat() * s, c.top.toFloat() * s)
-                        val bottom = Offset(c.x.toFloat() * s, c.bottom.toFloat() * s)
-                        drawLine(caretColor.copy(alpha = blink), top, bottom, strokeWidth = stroke)
+                    .drawWithContent {
+                        drawContent()
+                        if (region != null) {
+                            val s = size.width / image.width
+                            translate(region.x.toFloat() * s, region.y.toFloat() * s) {
+                                rotate(-region.rotation.toFloat(), pivot = Offset.Zero) {
+                                    drawRect(highlight, size = Size(region.width.toFloat() * s, region.height.toFloat() * s), style = Stroke(stroke))
+                                }
+                            }
+                        }
+                        carets.getOrNull(onCard?.caret ?: -1)?.let { c ->
+                            val s = size.width / image.width
+                            val top = Offset(c.x.toFloat() * s, c.top.toFloat() * s)
+                            val bottom = Offset(c.x.toFloat() * s, c.bottom.toFloat() * s)
+                            drawLine(caretColor.copy(alpha = blink), top, bottom, strokeWidth = stroke)
+                        }
                     }
-                }
-                .testTag("card-${key.uid}"),
-        )
+                    .testTag("card-${key.uid}"),
+            )
+            }
         }
+        // over the Card, not on it: the Card scrolls the field being edited into view
+        if (showTimes) {
+            Text(
+                lastMs?.let { "render $it ms · slowest $slowestMs ms" } ?: "render: type to measure",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+                    .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .testTag("render-time"),
+            )
+    }
     }
 }
 
@@ -591,6 +614,7 @@ private fun TextEditor(model: SetViewModel, session: Long, target: EditTarget, m
                 return@OutlinedTextField
             }
             value = new
+            model.typed()
             scope.launch {
                 holder.mutex.withLock {
                     val typed = value ?: return@withLock

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mobile Set Editor - SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The window behind the Compose UI: light here, dark in values-night (#100), so a launch in the
+     other mode doesn't flash. The colours are Theme.kt's backgrounds. -->
+<resources>
+    <style name="Theme.Mse" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+    <color name="window_background">#F5FAFB</color>
+</resources>

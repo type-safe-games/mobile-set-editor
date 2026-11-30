@@ -34,15 +34,16 @@ import androidx.compose.ui.unit.dp
 import io.github.type_safe_games.mobileseteditor.core.WorkingCopies
 import io.github.type_safe_games.mobileseteditor.core.WorkingCopy
 
-/** The Working copies (name, when last edited, unsaved or not), Open Set, Templates, New Set and About */
+/** The Working copies (name, when last edited, unsaved or not), Open Set, Templates, New Set, Settings and About */
 @Composable
-fun StartScreen(onOpenSet: () -> Unit, onOpenCopy: (WorkingCopy) -> Unit, onTemplates: () -> Unit, onNewSet: () -> Unit = {}, onAbout: () -> Unit = {}) {
+fun StartScreen(onOpenSet: () -> Unit, onOpenCopy: (WorkingCopy) -> Unit, onTemplates: () -> Unit, onNewSet: () -> Unit = {}, onAbout: () -> Unit = {}, onSettings: () -> Unit = {}) {
     val context = LocalContext.current
     var copies by remember { mutableStateOf(WorkingCopies.list(context)) }
     var removing by remember { mutableStateOf<WorkingCopy?>(null) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Mobile Set Editor", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = onSettings, modifier = Modifier.testTag("settings-button")) { Text("Settings") }
             TextButton(onClick = onAbout, modifier = Modifier.testTag("about-button")) { Text("About") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

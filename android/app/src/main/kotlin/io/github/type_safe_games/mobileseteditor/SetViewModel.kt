@@ -245,6 +245,22 @@ class SetViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------- Editing and autosave
 
     /**
+     * When the oldest keystroke the Card doesn't show yet was typed (System.nanoTime, 0 if none),
+     * for Settings' render times (#99, #100): the Card being edited takes it when its render arrives.
+     */
+    @Volatile var typedAt = 0L
+        private set
+
+    fun typed() { if (typedAt == 0L) typedAt = System.nanoTime() }
+
+    /** How long since the oldest keystroke not shown yet, in ms (null if none), and forget it */
+    fun takeRenderTime(): Long? {
+        val at = typedAt.takeIf { it != 0L } ?: return null
+        typedAt = 0L
+        return (System.nanoTime() - at) / 1_000_000
+    }
+
+    /**
      * Apply an edit's result: mark the Set unsaved, re-render what it made stale, autosave soon.
      * While typing, [renderDelayMillis] holds the re-render back until the typing pauses (the stale
      * render stays on screen meanwhile).
