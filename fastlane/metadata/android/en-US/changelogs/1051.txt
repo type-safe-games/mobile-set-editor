@@ -1,0 +1,1 @@
+Settings: a light or dark theme, or the device's. An option to show how long a change takes to show on the card.
