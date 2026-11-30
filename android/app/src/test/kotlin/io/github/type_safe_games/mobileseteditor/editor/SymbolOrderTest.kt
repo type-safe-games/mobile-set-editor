@@ -9,9 +9,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SymbolOrderTest {
-    /** the Game as the core names it (sessionInfo) */
-    private val MAGIC = "magic.mse-game"
-
     private fun code(c: String) = SymbolMenuItem(Type.Code, c, c, "", 0, emptyList())
     private val line = SymbolMenuItem(Type.Line, "", "", "", -1, emptyList())
     private fun custom(name: String) = SymbolMenuItem(Type.Custom, name, "", "Number", 0, emptyList())
@@ -43,25 +40,26 @@ class SymbolOrderTest {
                 "hybrid", "colorless hybrid", "phyrexian", "hybrid 3", "number hybrids", "|",
                 "T", "Q", "E", "TK", "A", "I", "half",
             ),
-            shown(SymbolOrder.forField(MAGIC, large, castingCost = true)),
+            shown(SymbolOrder.forField(large, castingCost = true)),
         )
     }
 
     @Test
     fun rulesTextPutsTapAndUntapFirst() {
         val small = listOf(
-            custom("colorless"), code("∞"), line, code("W"), code("U"), code("C"), line,
+            custom("colorless"), code("∞"), line, code("W"), code("U"), code("B"), code("R"), code("G"), code("C"), line,
             menu("hybrid", "W/U", "C/W"), code("W/U/B/R/G"), line,
             menu("half mana", "|1", "|W"), menu("custom symbols", "V", "V/W"), code("E"), code("Q"), code("T"),
         )
         assertEquals(
-            listOf("T", "Q", "colorless", "C", "W", "U", "|", "hybrid", "W/U/B/R/G", "|", "∞", "half mana", "custom symbols", "E"),
-            shown(SymbolOrder.forField(MAGIC, small, castingCost = false)),
+            listOf("T", "Q", "colorless", "C", "W", "U", "B", "R", "G", "|", "hybrid", "W/U/B/R/G", "|", "∞", "half mana", "custom symbols", "E"),
+            shown(SymbolOrder.forField(small, castingCost = false)),
         )
     }
 
     @Test
-    fun otherGamesKeepTheirFontsOrder() {
-        assertEquals(large, SymbolOrder.forField("vs.mse-game", large, castingCost = true))
+    fun aMenuWithoutTheFiveColorsKeepsItsFontsOrder() {
+        val other = listOf(code("T"), code("1"), line, code("W"), code("U"), code("B"), menu("more", "W/U"))
+        assertEquals(other, SymbolOrder.forField(other, castingCost = true))
     }
 }

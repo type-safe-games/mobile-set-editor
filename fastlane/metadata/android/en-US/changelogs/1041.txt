@@ -1,1 +1,1 @@
-Tapping in the text you're editing on the card moves the caret there. Opening a field scrolls it into view above the editor. Magic's symbol bar lists the mana you're most likely to need first.
+Tapping in the text you're editing on the card moves the caret there. Opening a field scrolls it into view above the editor. The symbol bar lists the mana you're most likely to need first.

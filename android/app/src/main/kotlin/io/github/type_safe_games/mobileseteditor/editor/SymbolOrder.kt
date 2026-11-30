@@ -1,4 +1,4 @@
-// Mobile Set Editor - Magic's symbol menus, with the symbols a field most likely needs first (#82)
+// Mobile Set Editor - five-colour mana menus, with the symbols a field most likely needs first (#82)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 package io.github.type_safe_games.mobileseteditor.editor
@@ -18,7 +18,9 @@ import io.github.type_safe_games.mobileseteditor.core.SymbolMenuItem
  *    Style's custom symbols, ...
  *
  * Within the last two, the font's order stays. The font's dividers are dropped; one goes between
- * groups. Other Games' menus are left as their fonts have them.
+ * groups. It applies to a menu with the five colours W U B R G (Magic's mana fonts); others stay as
+ * their fonts have them. It goes by the menu, not by the Game's name: the app never names that Game
+ * (ADR 0008).
  */
 object SymbolOrder {
     /** Codes a mana symbol is made of, joined with "/" in a combination */
@@ -26,9 +28,10 @@ object SymbolOrder {
     private val plain = listOf("X", "Y", "Z", "C", "W", "U", "B", "R", "G", "S")
     private val rulesFirst = listOf("T", "Q")
 
-    /** [game] is the Set's Game package, as the core names it ("magic.mse-game") */
-    fun forField(game: String, items: List<SymbolMenuItem>, castingCost: Boolean): List<SymbolMenuItem> {
-        if (game.removeSuffix(".mse-game") != "magic") return items
+    private val colors = setOf("W", "U", "B", "R", "G")
+
+    fun forField(items: List<SymbolMenuItem>, castingCost: Boolean): List<SymbolMenuItem> {
+        if (!colors.all { c -> items.any { it.type == SymbolMenuItem.Type.Code && it.code == c } }) return items
         val entries = items.filter { it.type != SymbolMenuItem.Type.Line }
         val first = if (castingCost) emptyList() else entries.filter { it.type == SymbolMenuItem.Type.Code && it.code in rulesFirst }
             .sortedBy { rulesFirst.indexOf(it.code) }

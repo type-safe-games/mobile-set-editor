@@ -540,12 +540,11 @@ private fun TextEditor(model: SetViewModel, session: Long, target: EditTarget, m
     // the field's symbol font, if any: a symbol bar, and typing in symbols (#64)
     var symbols by remember(target) { mutableStateOf<SymbolMenuResult?>(null) }
     var symbolMode by remember(target) { mutableStateOf(false) }
-    // Magic's symbols in the order a field most likely needs them (a cost: mana first; #82)
+    // mana symbols in the order a field most likely needs them (a cost: mana first; #82)
     var symbolItems by remember(target) { mutableStateOf<List<SymbolMenuItem>>(emptyList()) }
     LaunchedEffect(target) {
         val menu = Core.symbolMenu(session, target.kind, target.uid, target.field)
-        val game = Core.sessionInfo(session).game
-        symbolItems = SymbolOrder.forField(game, menu.items, castingCost = menu.alwaysSymbol)
+        symbolItems = SymbolOrder.forField(menu.items, castingCost = menu.alwaysSymbol)
         symbols = menu
     }
     /** Insert a symbol's code at the caret (over the selection), as a symbol */
