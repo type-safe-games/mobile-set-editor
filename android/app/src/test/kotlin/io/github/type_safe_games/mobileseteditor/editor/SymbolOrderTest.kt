@@ -9,6 +9,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SymbolOrderTest {
+    /** the Game as the core names it (sessionInfo) */
+    private val MAGIC = "magic.mse-game"
+
     private fun code(c: String) = SymbolMenuItem(Type.Code, c, c, "", 0, emptyList())
     private val line = SymbolMenuItem(Type.Line, "", "", "", -1, emptyList())
     private fun custom(name: String) = SymbolMenuItem(Type.Custom, name, "", "Number", 0, emptyList())
@@ -40,7 +43,7 @@ class SymbolOrderTest {
                 "hybrid", "colorless hybrid", "phyrexian", "hybrid 3", "number hybrids", "|",
                 "T", "Q", "E", "TK", "A", "I", "half",
             ),
-            shown(SymbolOrder.forField("magic", large, castingCost = true)),
+            shown(SymbolOrder.forField(MAGIC, large, castingCost = true)),
         )
     }
 
@@ -53,12 +56,12 @@ class SymbolOrderTest {
         )
         assertEquals(
             listOf("T", "Q", "colorless", "C", "W", "U", "|", "hybrid", "W/U/B/R/G", "|", "∞", "half mana", "custom symbols", "E"),
-            shown(SymbolOrder.forField("magic", small, castingCost = false)),
+            shown(SymbolOrder.forField(MAGIC, small, castingCost = false)),
         )
     }
 
     @Test
     fun otherGamesKeepTheirFontsOrder() {
-        assertEquals(large, SymbolOrder.forField("vs", large, castingCost = true))
+        assertEquals(large, SymbolOrder.forField("vs.mse-game", large, castingCost = true))
     }
 }

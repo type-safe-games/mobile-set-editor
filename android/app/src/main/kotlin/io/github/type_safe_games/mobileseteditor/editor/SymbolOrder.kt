@@ -26,8 +26,9 @@ object SymbolOrder {
     private val plain = listOf("X", "Y", "Z", "C", "W", "U", "B", "R", "G", "S")
     private val rulesFirst = listOf("T", "Q")
 
+    /** [game] is the Set's Game package, as the core names it ("magic.mse-game") */
     fun forField(game: String, items: List<SymbolMenuItem>, castingCost: Boolean): List<SymbolMenuItem> {
-        if (game != "magic") return items
+        if (game.removeSuffix(".mse-game") != "magic") return items
         val entries = items.filter { it.type != SymbolMenuItem.Type.Line }
         val first = if (castingCost) emptyList() else entries.filter { it.type == SymbolMenuItem.Type.Code && it.code in rulesFirst }
             .sortedBy { rulesFirst.indexOf(it.code) }
