@@ -99,6 +99,12 @@ class SetViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** What a new Set is called until it has a title */
         const val UNTITLED = "Untitled set"
+
+        /**
+         * A pause in typing on the Card this long renders it in full (#99). Long enough not to
+         * start a slow full render between two words, which the next key would then wait for.
+         */
+        const val REFINE_AFTER_MILLIS = 800L
     }
 
     private val _state = MutableStateFlow(SetState())
@@ -117,6 +123,8 @@ class SetViewModel(app: Application) : AndroidViewModel(app) {
     private var observeJob: Job? = null
     private var autosaveJob: Job? = null
     private var renderJob: Job? = null
+    /** renders the drafts in full once typing on the Card pauses */
+    private var refineJob: Job? = null
     private var staleAll = false
     private val staleUids = mutableSetOf<String>()
     private var width = 0
@@ -263,9 +271,10 @@ class SetViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Apply an edit's result: mark the Set unsaved, re-render what it made stale, autosave soon.
      * While typing, [renderDelayMillis] holds the re-render back until the typing pauses (the stale
-     * render stays on screen meanwhile).
+     * render stays on screen meanwhile). Typing on the Card ([draft]) re-renders it at once but
+     * smaller, and in full once the typing pauses for [REFINE_AFTER_MILLIS] (#99).
      */
-    fun edited(result: ActionResult, renderDelayMillis: Long = 0) {
+    fun edited(result: ActionResult, renderDelayMillis: Long = 0, draft: Boolean = false) {
         val s = _state.value
         val copy = s.workingCopy ?: return
         addMessages(result.result.messages.toList())
@@ -275,9 +284,14 @@ class SetViewModel(app: Application) : AndroidViewModel(app) {
         // Cards added, removed or moved: list them again at once
         if (result.stale.cardList) viewModelScope.launch { reloadCards() }
         renderJob?.cancel()
-        if (renderDelayMillis <= 0) invalidateStale() else renderJob = viewModelScope.launch {
+        if (renderDelayMillis <= 0) invalidateStale(draft) else renderJob = viewModelScope.launch {
             delay(renderDelayMillis)
             invalidateStale()
+        }
+        refineJob?.cancel()
+        if (draft) refineJob = viewModelScope.launch {
+            delay(REFINE_AFTER_MILLIS)
+            renders?.refine()
         }
         val updated = copy.copy(lastEdited = System.currentTimeMillis(), unsaved = result.dirty)
         WorkingCopies.write(updated)
@@ -296,8 +310,8 @@ class SetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun invalidateStale() {
-        renders?.invalidate(staleAll, staleUids.toList())
+    private fun invalidateStale(draft: Boolean = false) {
+        renders?.invalidate(staleAll, staleUids.toList(), draft)
         staleAll = false
         staleUids.clear()
         // names and links may have changed with it
@@ -571,6 +585,7 @@ class SetViewModel(app: Application) : AndroidViewModel(app) {
         observeJob?.cancel()
         autosaveJob?.cancel()
         renderJob?.cancel()
+        refineJob?.cancel()
         staleAll = false
         staleUids.clear()
         rendersScope?.cancel()

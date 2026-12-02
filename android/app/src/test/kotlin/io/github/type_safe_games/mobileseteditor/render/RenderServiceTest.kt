@@ -18,7 +18,7 @@ import io.github.type_safe_games.mobileseteditor.core.FieldRegion
 
 class FakeImage(val width: Int, val height: Int, var content: String)
 
-/** Renders a key into a 10x10 image (100 "bytes"); renders of keys in [gates] wait for their gate */
+/** Renders a key into a square image as wide as the key (100 "bytes"); renders of keys in [gates] wait for their gate */
 class FakeRenderer : CardRenderer<FakeImage> {
     val gates = HashMap<RenderKey, CompletableDeferred<Unit>>()
     val reused = mutableListOf<RenderKey>()
@@ -27,7 +27,7 @@ class FakeRenderer : CardRenderer<FakeImage> {
     override suspend fun render(key: RenderKey, spare: (Int, Int) -> FakeImage?): Pair<FakeImage, List<FieldRegion>> {
         gates[key]?.await()
         renders++
-        val image = spare(10, 10)?.also { reused += key } ?: FakeImage(10, 10, "")
+        val image = spare(key.width, key.width)?.also { reused += key } ?: FakeImage(key.width, key.width, "")
         image.content = "${key.uid}#$renders"
         return image to listOf(FieldRegion("name", 0.0, 0.0, 10.0, 2.0, 0.0, 0, true))
     }
@@ -141,5 +141,73 @@ class RenderServiceTest {
         settle()
         assertEquals(listOf(key("c")), r.reused)
         assertSame(bImage, s.observe(key("c")).value!!.image)
+    }
+
+    // ------------------------------------------------------------------- Drafts while typing (#99)
+
+    @Test
+    fun aTypingEditRendersADraftAndRefineRendersItInFull() = runTest {
+        val r = FakeRenderer()
+        val s = service(r)
+        val a = RenderKey("a", 100)
+        s.want(listOf(a))
+        settle()
+        s.invalidate(false, listOf("a"), draft = true)
+        settle()
+        assertEquals(RenderKey("a", 50), s.renderLog.last())
+        val draft = s.observe(a).value!!
+        assertTrue(draft.draft)
+        assertEquals(50, draft.image.width)
+        s.refine()
+        settle()
+        assertEquals(RenderKey("a", 100), s.renderLog.last())
+        val full = s.observe(a).value!!
+        assertTrue(!full.draft && !full.stale)
+        assertEquals(100, full.image.width)
+    }
+
+    @Test
+    fun anEditThatIsNotTypingBeforeTheDraftIsRenderedRendersInFull() = runTest {
+        val r = FakeRenderer()
+        val a = RenderKey("a", 100)
+        val s = service(r)
+        s.want(listOf(a))
+        settle()
+        s.invalidate(false, listOf("a"), draft = true)
+        s.invalidate(false, listOf("a"))
+        settle()
+        assertEquals(RenderKey("a", 100), s.renderLog.last())
+        assertTrue(!s.observe(a).value!!.draft)
+    }
+
+    @Test
+    fun refineWithoutDraftsRendersNothing() = runTest {
+        val r = FakeRenderer()
+        val s = service(r)
+        s.want(listOf(RenderKey("a", 100)))
+        settle()
+        val before = s.renderLog.size
+        s.refine()
+        settle()
+        assertEquals(before, s.renderLog.size)
+    }
+
+    @Test
+    fun anEditWhileTheCardRendersRendersItAgain() = runTest {
+        val r = FakeRenderer()
+        val gate = CompletableDeferred<Unit>()
+        val s = service(r)
+        s.want(listOf(key("a")))
+        settle()
+        r.gates[key("a")] = gate
+        s.invalidate(false, listOf("a"))
+        settle()
+        assertEquals(key("a"), s.rendering) // the render of the first edit is in flight
+        s.invalidate(false, listOf("a")) // a second edit meanwhile
+        gate.complete(Unit)
+        settle()
+        // the second edit gets a render of its own: the last one is not stale, and came after it
+        assertEquals(3, r.renders)
+        assertTrue(!s.observe(key("a")).value!!.stale)
     }
 }

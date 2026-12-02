@@ -364,6 +364,8 @@ private fun CardPage(
     // the field's carets on this render, when editing it on the Card (#83)
     var carets by remember(key) { mutableStateOf<List<Caret>>(emptyList()) }
     LaunchedEffect(rendered, selected, onCard) {
+        // not for the stale render shown while the edit renders: it would be laid out again at once (#99)
+        if (rendered?.stale == true) return@LaunchedEffect
         carets = if (onCard != null && selected != null && rendered != null) {
             // laid out at the card's own size, not the screen's: the core lays the whole card out
             // and draws it for this, so at full width it cost as much as a render, every keystroke
@@ -378,7 +380,8 @@ private fun CardPage(
     var lastMs by remember(key, selected) { mutableStateOf<Long?>(null) }
     var slowestMs by remember(key, selected) { mutableStateOf(0L) }
     LaunchedEffect(rendered) {
-        if (!showTimes || rendered == null) return@LaunchedEffect
+        // a stale render still shows the text before the edit
+        if (!showTimes || rendered == null || rendered.stale) return@LaunchedEffect
         model.takeRenderTime()?.let { ms -> lastMs = ms; slowestMs = maxOf(slowestMs, ms) }
     }
     val caretColor = MaterialTheme.colorScheme.primary
@@ -627,10 +630,10 @@ private fun TextEditor(model: SetViewModel, session: Long, target: EditTarget, m
                     var r: TextResult? = null
                     for (key in Keystrokes.of(atomic.text)) {
                         val step = Core.replaceRange(session, target.kind, target.uid, target.field, start, end, key, asSymbol)
-                        // on the Card the render is what shows the typing: at once (a newer keystroke
-                        // supersedes a pending render, so they don't queue up); the sheet's own text
-                        // field shows it, so there the Card can wait for a pause
-                        model.edited(step.action, renderDelayMillis = if (onCard != null) 0 else TYPING_RENDER_DELAY)
+                        // on the Card the render is what shows the typing: at once, as a smaller draft
+                        // (a newer keystroke supersedes a pending render, so they don't queue up); the
+                        // sheet's own text field shows it, so there the Card can wait for a pause (#99)
+                        model.edited(step.action, renderDelayMillis = if (onCard != null) 0 else TYPING_RENDER_DELAY, draft = onCard != null)
                         if (!step.action.result.ok) return@withLock show(Core.getText(session, target.kind, target.uid, target.field))
                         r = step
                         start = step.selectionEnd

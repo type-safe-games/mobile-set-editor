@@ -14,8 +14,21 @@ import io.github.type_safe_games.mobileseteditor.core.FieldRegion
 /** A Card at a width in pixels: what a render is cached by */
 data class RenderKey(val uid: String, val width: Int)
 
-/** A finished render; `stale` while a newer one is on its way (after an edit) */
-class Rendered<I>(val key: RenderKey, val image: I, val regions: List<FieldRegion>, val stale: Boolean = false)
+/**
+ * A finished render; `stale` while a newer one is on its way (after an edit). A `draft` was
+ * rendered smaller than its key's width while typing, and is rendered in full when [RenderService.refine]
+ * says the typing paused (#99).
+ */
+class Rendered<I>(
+    val key: RenderKey,
+    val image: I,
+    val regions: List<FieldRegion>,
+    val stale: Boolean = false,
+    val draft: Boolean = false,
+)
+
+/** A draft render's width: half the key's, a quarter of the pixels, and a render about four times as fast */
+fun draftWidth(width: Int) = (width / 2).coerceAtLeast(1)
 
 /** Renders Cards for the service; implemented over the core (CoreCardRenderer), faked in tests */
 interface CardRenderer<I> {
@@ -47,6 +60,10 @@ interface CardRenderer<I> {
  * (a few, within the budget) for reuse by renders of the same size. After an edit, [invalidate]
  * marks the stale Cards' renders stale and renders the wanted ones again, visible ones first.
  *
+ * While typing, an edit can ask for drafts ([invalidate] with `draft`): the wanted Cards are rendered
+ * at [draftWidth] (a render costs about its pixel count), and in full once [refine] says the typing
+ * paused (#99).
+ *
  * Screens observe renders as state ([observe]) instead of calling the core.
  */
 class RenderService<I>(
@@ -62,6 +79,10 @@ class RenderService<I>(
     private val spares = ArrayDeque<I>()
     private var visible: List<RenderKey> = emptyList()
     private var preRender: List<RenderKey> = emptyList()
+    /** the Card being rendered was edited meanwhile: its render shows the text before the edit */
+    private var editedWhileRendering = false
+    /** wanted keys whose next render is a draft */
+    private val draftNext = HashSet<RenderKey>()
     /** keys whose render is stale or missing and wanted */
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
@@ -74,19 +95,29 @@ class RenderService<I>(
     init {
         scope.launch {
             while (true) {
-                val key = synchronized(lock) { next() }
-                if (key == null) {
+                val job = synchronized(lock) {
+                    next()?.also { key ->
+                        rendering = key
+                        editedWhileRendering = false
+                    }?.let { key -> key to draftNext.remove(key) }
+                }
+                if (job == null) {
                     wake.receive()
                     continue
                 }
-                rendering = key
-                val result = try {
-                    renderer.render(key) { w, h -> synchronized(lock) { takeSpare(w, h) } }
+                val (key, draft) = job
+                val asKey = if (draft) RenderKey(key.uid, draftWidth(key.width)) else key
+                var result: Pair<I, List<FieldRegion>>? = null
+                try {
+                    result = renderer.render(asKey) { w, h -> synchronized(lock) { takeSpare(w, h) } }
+                    renderLog += asKey
                 } finally {
-                    rendering = null
+                    // under the lock with the store: an edit now is either seen here or marks the stored render stale
+                    synchronized(lock) {
+                        store(key, result, draft)
+                        rendering = null
+                    }
                 }
-                renderLog += key
-                synchronized(lock) { store(key, result) }
             }
         }
     }
@@ -110,16 +141,19 @@ class RenderService<I>(
 
     /**
      * The Set changed (an ActionResult's Stale): [all] Cards, or the Cards [uids]. Their renders
-     * become stale; the wanted ones are rendered again, the others dropped from the cache.
+     * become stale; the wanted ones are rendered again ([draft]: as drafts, while typing), the
+     * others dropped from the cache.
      */
-    fun invalidate(all: Boolean, uids: Collection<String> = emptyList()) {
+    fun invalidate(all: Boolean, uids: Collection<String> = emptyList(), draft: Boolean = false) {
         synchronized(lock) {
+            rendering?.let { if (all || it.uid in uids) editedWhileRendering = true }
             val wanted = (visible + preRender).toSet()
             val affected = cache.keys.filter { all || it.uid in uids }
             for (k in affected) {
                 val r = cache.getValue(k)
                 if (k in wanted) {
-                    val staleRender = Rendered(k, r.image, r.regions, stale = true)
+                    if (draft) draftNext += k else draftNext -= k
+                    val staleRender = Rendered(k, r.image, r.regions, stale = true, draft = r.draft)
                     cache[k] = staleRender
                     flows[k]?.value = staleRender
                 } else {
@@ -127,6 +161,20 @@ class RenderService<I>(
                     flows[k]?.value = null
                     addSpare(r.image)
                 }
+            }
+        }
+        wake.trySend(Unit)
+    }
+
+    /** The typing paused: render the drafts in full */
+    fun refine() {
+        synchronized(lock) {
+            draftNext.clear()
+            for ((k, r) in cache.entries.toList()) {
+                if (!r.draft || r.stale) continue
+                val staleRender = Rendered(k, r.image, r.regions, stale = true, draft = true)
+                cache[k] = staleRender
+                flows[k]?.value = staleRender
             }
         }
         wake.trySend(Unit)
@@ -150,12 +198,13 @@ class RenderService<I>(
     private fun next(): RenderKey? =
         visible.firstOrNull { needsRender(it) } ?: preRender.firstOrNull { needsRender(it) }
 
-    private fun store(key: RenderKey, result: Pair<I, List<FieldRegion>>?) {
+    private fun store(key: RenderKey, result: Pair<I, List<FieldRegion>>?, draft: Boolean) {
         if (result == null) return
         val (image, regions) = result
         // (the render it replaces may still be on screen, so it is not reused)
         cache.remove(key)
-        val rendered = Rendered(key, image, regions)
+        // edited while it rendered: stale already, so it is rendered again (else that edit never shows)
+        val rendered = Rendered(key, image, regions, stale = editedWhileRendering, draft = draft)
         cache[key] = rendered
         flows[key]?.value = rendered
         evict()
