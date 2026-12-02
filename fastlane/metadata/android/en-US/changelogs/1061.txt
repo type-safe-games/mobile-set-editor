@@ -1,0 +1,1 @@
+Typing on the card is much faster: the card is drawn quickly while you type and sharp again when you pause. Fixed keystrokes that sometimes didn't show on the card until the next one.
